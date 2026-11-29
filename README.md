@@ -72,7 +72,7 @@ Los listados (`GET /productos/`, `GET /ventas/`, `GET /categorias/`, `GET /usuar
 | Endpoint | solo `POST /auth/login` | Es el único endpoint público que consume credenciales: la puerta natural de un ataque de diccionario. Limitar rutas de lectura castigaría el uso legítimo del front sin ganar seguridad. |
 | Límite | 5 intentos | Tolerante con las equivocaciones de una vendedora escribiendo su contraseña; a partir del 6.º intento en un minuto hay que esperar, y un ataque en línea queda reducido a ~300 intentos/hora/IP. |
 | Ventana | 1 minuto | Un bloqueo largo (por hora o por día) permite a alguien dejar sin servicio el login de la tienda con solo enviar peticiones (denegación con candado). Con un minuto el abuso se corta sin encadenar bloqueos. |
-| Llave | IP del cliente | Es lo que hay disponible sin sesión; detrás de un proxy se recomienda fijar `--proxy-headers` para que cuente la IP real. |
+| Llave | IP del cliente | Es lo que hay disponible sin sesión. Detrás del proxy de Render la IP real llega en `X-Forwarded-For`, que se usa cuando `TRUST_PROXY_HEADERS=true` (así un cliente no bloquea el login de toda la tienda). El costo: quien mienta con ese header puede rotar IPs para saltarse su propio límite; la ventana sigue aplicando por cada IP que invente. |
 
 Al exceder el límite la API responde `429` con un JSON `{"detail": "..."}` — el mismo formato del resto de errores — y el header `Retry-After`.
  
@@ -148,6 +148,7 @@ Para el front: desde la carpeta `front`, ejecutar `py -m http.server 5500` y abr
 | `CORS_ORIGINS` | Lista JSON de orígenes del front permitidos |
 | `ECHO_SQL` | `true` para ver el SQL en la terminal (solo desarrollo) |
 | `LOGIN_RATE_LIMIT` | Límite de intentos de login por IP, formato slowapi (por defecto `5/minute`) |
+| `TRUST_PROXY_HEADERS` | `true` (por defecto) para contar la IP real desde `X-Forwarded-For` detrás del proxy de Render; `false` si la API recibe peticiones directas |
  
 ## En producción
  

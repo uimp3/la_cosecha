@@ -24,3 +24,25 @@ def test_login_excede_limite_devuelve_429(cliente):
 def test_login_429_no_aplica_a_otras_rutas(cliente):
     # el límite es solo de /auth/login: el resto de la API sigue respondiendo
     assert cliente.get("/").status_code == 200
+
+
+def test_limite_cuenta_por_ip_del_proxy(cliente):
+    # detrás del proxy la IP real viene en X-Forwarded-For: dos "clientes"
+    # distintos tienen límites independientes y no se bloquean entre sí
+    con_proxy = {"X-Forwarded-For": "203.0.113.10"}
+    for _ in range(5):
+        cliente.post("/auth/login", data=datos, headers=con_proxy)
+    respuesta = cliente.post("/auth/login", data=datos, headers=con_proxy)
+    assert respuesta.status_code == 429  # esta IP ya gastó su límite
+
+    otra_ip = cliente.post("/auth/login", data=datos, headers={"X-Forwarded-For": "203.0.113.99"})
+    assert otra_ip.status_code == 401  # falla por credenciales, no por el límite
+
+
+def test_sin_header_de_proxy_usa_la_ip_del_cliente(cliente):
+    # sin X-Forwarded-For el límite no cambia: todos los intentos caen en la
+    # misma bolsa (la IP directa), igual que antes de la confianza al proxy
+    for _ in range(5):
+        cliente.post("/auth/login", data=datos)
+    respuesta = cliente.post("/auth/login", data=datos)
+    assert respuesta.status_code == 429

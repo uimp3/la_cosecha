@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     echo_sql: bool = False
     zona_horaria_horas: int = -5
     login_rate_limit: str = "5/minute"
+    trust_proxy_headers: bool = True
 
     model_config = SettingsConfigDict(env_file=".env")
 
