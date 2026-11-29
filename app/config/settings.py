@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://127.0.0.1:5500", "http://localhost:5500"]
     echo_sql: bool = False
     zona_horaria_horas: int = -5
+    login_rate_limit: str = "5/minute"
 
     model_config = SettingsConfigDict(env_file=".env")
 
