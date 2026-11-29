@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
 from app.config.database import SesionDB
 from app.schemas.importacion_schema import ResultadoImportacion
+from app.schemas.paginacion_schema import Pagina, PaginaParams, armar_pagina
 from app.schemas.producto_schema import ProductoCrear, ProductoRespuesta
 from app.seguridad.dependencias import exigir_admin, obtener_usuario_actual
 from app.services import categoria_service, importacion_service, producto_service
@@ -13,9 +14,11 @@ router = APIRouter(
 )
 
 
-@router.get("/", response_model=list[ProductoRespuesta])
-def listar(db: SesionDB):
-    return producto_service.listar_productos(db)
+@router.get("/", response_model=Pagina[ProductoRespuesta])
+def listar(db: SesionDB, paginacion: PaginaParams):
+    skip, limit = paginacion
+    total, productos = producto_service.listar_productos(db, skip=skip, limit=limit)
+    return armar_pagina(total, skip, limit, productos)
 
 
 @router.get("/{producto_id}", response_model=ProductoRespuesta)

@@ -86,6 +86,17 @@ def db(sesion_fabrica):
         sesion.close()
 
 
+@pytest.fixture(autouse=True)
+def limpiar_rate_limiter():
+    """Resetea el storage del limiter entre tests: los intentos de login de un
+    test no cuentan para el límite del siguiente."""
+    from app.rate_limit import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
 @pytest.fixture()
 def cliente(sesion_fabrica):
     """TestClient con `get_db` reemplazado por la sesión de pruebas."""

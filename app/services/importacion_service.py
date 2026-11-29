@@ -3,13 +3,13 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errores import DatosInvalidos
 from app.models.categoria_model import Categoria
 from app.models.producto_model import Producto
 from app.schemas.importacion_schema import FilaInventario, ResultadoImportacion
-from app.services import categoria_service, producto_service
 
 COLUMNAS = ("nombre", "precio", "stock", "categoria")
 TAMANO_MAXIMO = 2 * 1024 * 1024
@@ -86,7 +86,7 @@ def _validar_filas(filas: list[tuple], posicion: dict[str, int], nombres_existen
 
 
 def _guardar(db: Session, validas: list[FilaInventario]) -> list[str]:
-    categorias = {_normalizar(c.nombre): c for c in categoria_service.listar_categorias(db)}
+    categorias = {_normalizar(c.nombre): c for c in db.scalars(select(Categoria))}
     creadas: list[str] = []
     for item in validas:
         categoria = categorias.get(_normalizar(item.categoria))
@@ -103,7 +103,7 @@ def _guardar(db: Session, validas: list[FilaInventario]) -> list[str]:
 def importar_inventario(db: Session, nombre_archivo: str, contenido: bytes) -> ResultadoImportacion:
     filas = _leer_filas(nombre_archivo, contenido)
     posicion = _ubicar_columnas(filas[0])
-    nombres_existentes = {_normalizar(p.nombre) for p in producto_service.listar_productos(db)}
+    nombres_existentes = {_normalizar(nombre) for nombre in db.scalars(select(Producto.nombre))}
     validas, errores = _validar_filas(filas[1:], posicion, nombres_existentes)
     if errores:
         raise DatosInvalidos(f"El archivo tiene {len(errores)} error(es). No se importó ningún producto", errores)

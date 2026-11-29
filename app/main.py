@@ -1,12 +1,15 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 
 import app.models  # registra los modelos en Base.metadata antes de create_all
 from app.config.database import Base, SesionLocal, engine
 from app.config.settings import settings
 from app.errores import registrar_manejadores
+from app.rate_limit import limiter
 from app.routers import auth_router, categoria_router, producto_router, usuario_router, venta_router
 from app.services import usuario_service
 
@@ -44,6 +47,21 @@ app = FastAPI(
 )
 
 registrar_manejadores(app)
+
+# Rate limiting: el limiter vive en app.state (así lo espera slowapi) y el
+# exceso se responde con el mismo formato JSON {"detail": ...} que el resto de la API.
+app.state.limiter = limiter
+
+
+@app.exception_handler(RateLimitExceeded)
+async def manejar_exceso_de_peticiones(request: Request, error: RateLimitExceeded):
+    # La ventana de la regla (p. ej. 60 s para "5/minute") como Retry-After.
+    segundos = error.limit.limit.get_expiry() if error.limit is not None else 60
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Demasiadas peticiones. Espera un momento y vuelve a intentar"},
+        headers={"Retry-After": str(segundos)},
+    )
 
 app.add_middleware(
     CORSMiddleware,

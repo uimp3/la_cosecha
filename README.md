@@ -29,7 +29,7 @@ Proyecto final del Módulo 4 · Python Backend Developer · [Dev Senior Code](ht
  
 ## Tecnologías
  
-FastAPI · SQLAlchemy 2 · PostgreSQL · Pydantic v2 · JWT (PyJWT) · Argon2 (pwdlib) · openpyxl
+FastAPI · SQLAlchemy 2 · PostgreSQL · Pydantic v2 · JWT (PyJWT) · Argon2 (pwdlib) · openpyxl · slowapi (rate limiting)
  
 ## Endpoints principales
  
@@ -37,15 +37,47 @@ FastAPI · SQLAlchemy 2 · PostgreSQL · Pydantic v2 · JWT (PyJWT) · Argon2 (p
 |---|---|---|
 | `POST /auth/login` | Iniciar sesión y recibir el token | Todos |
 | `GET /auth/yo` | Ver quién tiene la sesión | Con sesión |
-| `GET /productos/` | Listar inventario | Con sesión |
+| `GET /productos/` | Listar inventario (paginado: `skip`/`limit`) | Con sesión |
 | `POST /productos/` · `PUT` · `DELETE` | Gestionar productos | Admin |
 | `POST /productos/importar` | Cargar inventario desde Excel | Admin |
-| `GET /categorias/` | Listar categorías | Con sesión |
+| `GET /categorias/` | Listar categorías (paginado: `skip`/`limit`) | Con sesión |
 | `POST /ventas/` | Registrar una venta | Con sesión |
-| `GET /ventas/?fecha=AAAA-MM-DD` | Ventas del día (admin: todas · vendedor: las suyas) | Con sesión |
-| `GET /usuarios/` · `POST /usuarios/` | Gestionar el equipo | Admin |
+| `GET /ventas/?fecha=AAAA-MM-DD` | Ventas del día (admin: todas · vendedor: las suyas), paginado | Con sesión |
+| `GET /usuarios/` · `POST /usuarios/` | Gestionar el equipo (listado paginado) | Admin |
  
 La documentación interactiva completa está en [`/docs`](https://la-cosecha.onrender.com/docs).
+ 
+## Paginación
+
+Los listados (`GET /productos/`, `GET /ventas/`, `GET /categorias/`, `GET /usuarios/`) devuelven un sobre paginado:
+
+```json
+{
+  "total": 120,      // registros que cumplen el filtro, sin paginar
+  "skip": 0,         // registros omitidos desde el inicio (por defecto 0)
+  "limit": 50,       // máximo de registros por página (por defecto 50)
+  "items": [ ... ]   // registros de esta página
+}
+```
+
+- `skip` acepta valores desde `0`; `limit` va de `1` a `100` (fuera de ese rango responde `422`).
+- El sobre es un schema genérico `Pagina[T]` (`app/schemas/paginacion_schema.py`), así que en `/docs` cada endpoint muestra su respuesta ya especializada (p. ej. `Pagina[ProductoRespuesta]`), documentada automáticamente en OpenAPI.
+ 
+## Rate limiting
+
+`POST /auth/login` está protegido contra fuerza bruta con [slowapi](https://slowapi.readthedocs.io/): **5 intentos por minuto por IP** (configurable con `LOGIN_RATE_LIMIT`, p. ej. `5/minute`).
+
+| Decisión | Valor | Por qué |
+|---|---|---|
+| Endpoint | solo `POST /auth/login` | Es el único endpoint público que consume credenciales: la puerta natural de un ataque de diccionario. Limitar rutas de lectura castigaría el uso legítimo del front sin ganar seguridad. |
+| Límite | 5 intentos | Tolerante con las equivocaciones de una vendedora escribiendo su contraseña; a partir del 6.º intento en un minuto hay que esperar, y un ataque en línea queda reducido a ~300 intentos/hora/IP. |
+| Ventana | 1 minuto | Un bloqueo largo (por hora o por día) permite a alguien dejar sin servicio el login de la tienda con solo enviar peticiones (denegación con candado). Con un minuto el abuso se corta sin encadenar bloqueos. |
+| Llave | IP del cliente | Es lo que hay disponible sin sesión. Detrás del proxy de Render la IP real llega en `X-Forwarded-For`: se usa la primera IP **válida** del header (validada con `ipaddress.ip_address()`), y un header vacío o con basura cae a la IP directa. El costo: quien mienta con ese header puede rotar IPs para saltarse su propio límite; la ventana sigue aplicando por cada IP que invente. |
+| Storage | memoria del proceso (`memory://`) | Suficiente para la API en un solo worker (Render hoy). **Atención al escalar:** en multi-worker o multi-instancia cada proceso contaría por su lado y el límite real sería `n × 5` por minuto; en ese punto hay que migrar el storage a un Redis compartido (`storage_uri="redis://..."` del limiter). |
+
+El storage `memory://` vive dentro del proceso (suficiente para el despliegue actual en un solo worker). Si algún día la API corre en varios workers o instancias, el límite deja de ser exacto y hay que migrar el storage a Redis compartido.
+
+Al exceder el límite la API responde `429` con un JSON `{"detail": "..."}` — el mismo formato del resto de errores — y el header `Retry-After`.
  
 ## Estructura del repositorio
  
@@ -118,6 +150,8 @@ Para el front: desde la carpeta `front`, ejecutar `py -m http.server 5500` y abr
 | `ADMIN_NOMBRE`, `ADMIN_CORREO`, `ADMIN_CONTRASENA` | Primera administradora, solo si la tabla de usuarios está vacía |
 | `CORS_ORIGINS` | Lista JSON de orígenes del front permitidos |
 | `ECHO_SQL` | `true` para ver el SQL en la terminal (solo desarrollo) |
+| `LOGIN_RATE_LIMIT` | Límite de intentos de login por IP, formato slowapi (por defecto `5/minute`) |
+| `TRUST_PROXY_HEADERS` | `true` (por defecto) para contar la IP real desde `X-Forwarded-For` detrás del proxy de Render; `false` si la API recibe peticiones directas |
  
 ## En producción
  

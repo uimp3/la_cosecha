@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.config.database import SesionDB
 from app.schemas.categoria_schema import CategoriaCrear, CategoriaRespuesta
+from app.schemas.paginacion_schema import Pagina, PaginaParams, armar_pagina
 from app.seguridad.dependencias import exigir_admin, obtener_usuario_actual
 from app.services import categoria_service
 
@@ -12,9 +13,11 @@ router = APIRouter(
 )
 
 
-@router.get("/", response_model=list[CategoriaRespuesta])
-def listar(db: SesionDB):
-    return categoria_service.listar_categorias(db)
+@router.get("/", response_model=Pagina[CategoriaRespuesta])
+def listar(db: SesionDB, paginacion: PaginaParams):
+    skip, limit = paginacion
+    total, categorias = categoria_service.listar_categorias(db, skip=skip, limit=limit)
+    return armar_pagina(total, skip, limit, categorias)
 
 
 @router.get("/{categoria_id}", response_model=CategoriaRespuesta)
