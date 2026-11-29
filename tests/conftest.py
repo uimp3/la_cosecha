@@ -12,7 +12,9 @@ import os
 # --- Configuración de la base de pruebas (debe ir primero) -----------------
 URL_BASE_PRUEBAS = "postgresql+psycopg://postgres:postgres@localhost:5434/la_cosecha_test"
 
-os.environ.setdefault("DATABASE_URL", URL_BASE_PRUEBAS)
+# Asignación directa (no setdefault): si algo en el entorno apuntara a otra
+# base, gana SIEMPRE la de pruebas.
+os.environ["DATABASE_URL"] = URL_BASE_PRUEBAS
 os.environ.setdefault("SECRET_KEY", "clave-solo-para-pruebas")
 os.environ.setdefault("ADMIN_NOMBRE", "Admin de Pruebas")
 os.environ.setdefault("ADMIN_CORREO", "admin@test.local")
@@ -36,20 +38,27 @@ engine_pruebas = None  # se crea lazy para fallar claro si el contenedor no est�
 
 @pytest.fixture(scope="session")
 def engine():
-    """Engine contra la base de pruebas (contenedor Docker en :5433)."""
+    """Engine contra la base de pruebas (contenedor Docker en :5434)."""
     global engine_pruebas
     from sqlalchemy import create_engine
 
     engine_pruebas = create_engine(URL_PRUEBAS, pool_pre_ping=True)
     try:
-        with engine_pruebas.connect():
-            pass
+        with engine_pruebas.connect() as conexion:
+            base_conectada = conexion.exec_driver_sql("SELECT current_database()").scalar()
+            if base_conectada != "la_cosecha_test":
+                pytest.fail(
+                    f"PELIGRO: DATABASE_URL apunta a '{base_conectada}', no a 'la_cosecha_test'. "
+                    "Los tests abortan para no tocar otra base."
+                )
+    except pytest.fail.Exception:
+        raise
     except Exception as error:  # pragma: no cover - diagnóstico
         pytest.fail(
             f"No se pudo conectar a la base de pruebas ({URL_PRUEBAS}).\n"
             "Levanta el contenedor con:\n"
             "  docker run -d --name la_cosecha_test -e POSTGRES_USER=postgres "
-            "-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=la_cosecha_test -p 5433:5432 postgres:16-alpine\n"
+            "-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=la_cosecha_test -p 5434:5432 postgres:16-alpine\n"
             f"Error original: {error}"
         )
     yield engine_pruebas

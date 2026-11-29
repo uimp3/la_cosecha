@@ -146,6 +146,22 @@ def test_rechaza_nombres_repetidos_en_el_archivo(cliente, db, cabeceras_admin, c
     assert any("repetido" in e for e in respuesta.json()["errores"])
 
 
+def test_rechaza_precio_como_texto_y_no_importa_nada(cliente, db, cabeceras_admin, categoria):
+    """Un precio que llegó como texto (celda mal llena) invalida todo el lote."""
+    contenido = construir_xlsx([("Mango", 800, 25, "Frutas"), ("Uva", "ochocientos", 5, "Frutas")])
+    respuesta = cliente.post(
+        "/productos/importar",
+        files={"archivo": ("inv.xlsx", BytesIO(contenido), None)},
+        headers=cabeceras_admin,
+    )
+    assert respuesta.status_code == 422
+    cuerpo = respuesta.json()
+    assert any("precio" in e and "número entero" in e for e in cuerpo["errores"])
+
+    db.expire_all()
+    assert productos_en_bd(db) == [], "ninguna fila debió guardarse"
+
+
 # --- el .xlsx generado por el helper es legible (sanity del propio fixture) --
 
 def test_helper_genera_xlsx_legible():

@@ -43,7 +43,10 @@ def test_fallo_en_segunda_linea_revierte_todo(cliente, db, cabeceras_vendedor, p
         headers=cabeceras_vendedor,
     )
     assert respuesta.status_code == 409
-    assert "no se guarda nada" or True  # el mensaje lo emite el servicio
+    detalle = respuesta.json()["detail"]
+    assert "No hay suficiente Pera" in detalle
+    assert "quedan 5" in detalle
+    assert "se pidieron 999" in detalle
 
     db.expire_all()
     assert contar_ventas(db) == 0, "la venta no debió guardarse"
@@ -124,3 +127,76 @@ def test_sin_token_no_hay_venta(cliente, producto):
         json={"detalles": [{"producto_id": producto.id, "cantidad": 1}]},
     )
     assert respuesta.status_code == 401
+
+
+# --- Tokens inválidos ---------------------------------------------------------
+
+def test_token_expirado_rechazado(cliente, producto):
+    """Un token con `exp` en el pasado no sirve, aunque la firma sea válida."""
+    from datetime import datetime, timedelta, timezone
+
+    import jwt
+
+    from app.config.settings import settings
+
+    expirado = jwt.encode(
+        {"sub": "1", "exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
+        settings.secret_key,
+        algorithm=settings.algorithm,
+    )
+    respuesta = cliente.post(
+        "/ventas/",
+        json={"detalles": [{"producto_id": producto.id, "cantidad": 1}]},
+        headers={"Authorization": f"Bearer {expirado}"},
+    )
+    assert respuesta.status_code == 401
+    assert "vencida" in respuesta.json()["detail"]  # "Sesión inválida o vencida..."
+
+
+def test_token_firmado_con_otra_clave_rechazado(cliente, producto):
+    """Un token forjado con otra SECRET_KEY no pasa la verificación."""
+    import jwt
+
+    falsificado = jwt.encode({"sub": "1"}, "clave-malvada-de-otro-servidor", algorithm="HS256")
+    respuesta = cliente.post(
+        "/ventas/",
+        json={"detalles": [{"producto_id": producto.id, "cantidad": 1}]},
+        headers={"Authorization": f"Bearer {falsificado}"},
+    )
+    assert respuesta.status_code == 401
+
+
+# --- Validaciones del esquema de venta ---------------------------------------
+
+def test_cantidad_cero_rechazada(cliente, cabeceras_vendedor, producto):
+    respuesta = cliente.post(
+        "/ventas/",
+        json={"detalles": [{"producto_id": producto.id, "cantidad": 0}]},
+        headers=cabeceras_vendedor,
+    )
+    assert respuesta.status_code == 422
+
+
+def test_cantidad_negativa_rechazada(cliente, cabeceras_vendedor, producto):
+    respuesta = cliente.post(
+        "/ventas/",
+        json={"detalles": [{"producto_id": producto.id, "cantidad": -1}]},
+        headers=cabeceras_vendedor,
+    )
+    assert respuesta.status_code == 422
+
+
+def test_producto_repetido_en_la_misma_venta_rechazado(cliente, cabeceras_vendedor, producto):
+    """Cada producto va una sola vez: no se aceptan dos líneas del mismo id."""
+    respuesta = cliente.post(
+        "/ventas/",
+        json={
+            "detalles": [
+                {"producto_id": producto.id, "cantidad": 1},
+                {"producto_id": producto.id, "cantidad": 2},
+            ]
+        },
+        headers=cabeceras_vendedor,
+    )
+    assert respuesta.status_code == 422
+    assert "una sola vez" in str(respuesta.json()).lower() or "repetidos" in str(respuesta.json()).lower()
