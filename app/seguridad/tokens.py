@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from jwt.exceptions import InvalidTokenError
@@ -7,7 +7,7 @@ from app.config.settings import settings
 
 
 def crear_token(usuario_id: int) -> str:
-    expira = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
+    expira = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
     contenido = {"sub": str(usuario_id), "exp": expira}
     return jwt.encode(contenido, settings.secret_key, algorithm=settings.algorithm)
 

@@ -3,6 +3,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.config.database import Base
 
+
 class Categoria(Base):
     __tablename__ = "categorias"
 
