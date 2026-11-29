@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 
 from app.config.database import SesionDB
-from app.schemas.paginacion_schema import Pagina
+from app.schemas.paginacion_schema import Pagina, PaginaParams, armar_pagina
 from app.schemas.venta_schema import VentaCrear, VentaRespuesta
 from app.seguridad.dependencias import UsuarioActual
 from app.services import venta_service
@@ -41,14 +41,14 @@ def registrar(datos: VentaCrear, db: SesionDB, usuario: UsuarioActual):
 def listar(
     db: SesionDB,
     usuario: UsuarioActual,
+    paginacion: PaginaParams,
     fecha: Annotated[date | None, Query(description="Día a consultar (AAAA-MM-DD). Si no se envía, es hoy.")] = None,
-    skip: Annotated[int, Query(ge=0, description="Registros a omitir desde el inicio")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Máximo de registros por página")] = 50,
 ):
     """
     La administradora ve todas las ventas del día; una vendedora ve solo las suyas.
     """
+    skip, limit = paginacion
     dia = fecha or venta_service.hoy()
     vendedor_id = None if usuario.rol == "admin" else usuario.id
     total, ventas = venta_service.listar_ventas(db, dia, vendedor_id, skip=skip, limit=limit)
-    return Pagina(total=total, skip=skip, limit=limit, items=ventas)
+    return armar_pagina(total, skip, limit, ventas)

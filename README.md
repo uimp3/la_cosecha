@@ -72,7 +72,10 @@ Los listados (`GET /productos/`, `GET /ventas/`, `GET /categorias/`, `GET /usuar
 | Endpoint | solo `POST /auth/login` | Es el único endpoint público que consume credenciales: la puerta natural de un ataque de diccionario. Limitar rutas de lectura castigaría el uso legítimo del front sin ganar seguridad. |
 | Límite | 5 intentos | Tolerante con las equivocaciones de una vendedora escribiendo su contraseña; a partir del 6.º intento en un minuto hay que esperar, y un ataque en línea queda reducido a ~300 intentos/hora/IP. |
 | Ventana | 1 minuto | Un bloqueo largo (por hora o por día) permite a alguien dejar sin servicio el login de la tienda con solo enviar peticiones (denegación con candado). Con un minuto el abuso se corta sin encadenar bloqueos. |
-| Llave | IP del cliente | Es lo que hay disponible sin sesión. Detrás del proxy de Render la IP real llega en `X-Forwarded-For`, que se usa cuando `TRUST_PROXY_HEADERS=true` (así un cliente no bloquea el login de toda la tienda). El costo: quien mienta con ese header puede rotar IPs para saltarse su propio límite; la ventana sigue aplicando por cada IP que invente. |
+| Llave | IP del cliente | Es lo que hay disponible sin sesión. Detrás del proxy de Render la IP real llega en `X-Forwarded-For`: se usa la primera IP **válida** del header (validada con `ipaddress.ip_address()`), y un header vacío o con basura cae a la IP directa. El costo: quien mienta con ese header puede rotar IPs para saltarse su propio límite; la ventana sigue aplicando por cada IP que invente. |
+| Storage | memoria del proceso (`memory://`) | Suficiente para la API en un solo worker (Render hoy). **Atención al escalar:** en multi-worker o multi-instancia cada proceso contaría por su lado y el límite real sería `n × 5` por minuto; en ese punto hay que migrar el storage a un Redis compartido (`storage_uri="redis://..."` del limiter). |
+
+El storage `memory://` vive dentro del proceso (suficiente para el despliegue actual en un solo worker). Si algún día la API corre en varios workers o instancias, el límite deja de ser exacto y hay que migrar el storage a Redis compartido.
 
 Al exceder el límite la API responde `429` con un JSON `{"detail": "..."}` — el mismo formato del resto de errores — y el header `Retry-After`.
  

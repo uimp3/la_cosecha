@@ -67,3 +67,47 @@ def test_ventas_y_usuarios_tambien_paginan(cliente, db, cabeceras_admin, categor
     assert respuesta_ventas.status_code == 200
     cuerpo_ventas = respuesta_ventas.json()
     assert set(cuerpo_ventas) == {"total", "skip", "limit", "items"}
+
+
+def test_ventas_paginadas_con_filtros_de_fecha_y_vendedor(
+    cliente, db, cabeceras_admin, cabeceras_vendedor, producto2
+):
+    """El total refleja el filtro: admin/vendedora y hoy/mañana ven números distintos."""
+    from datetime import timedelta
+
+    from app.services import venta_service
+
+    def registrar_venta(cantidad: int, cabeceras):
+        respuesta = cliente.post(
+            "/ventas/",
+            json={"detalles": [{"producto_id": producto2.id, "cantidad": cantidad}]},
+            headers=cabeceras,
+        )
+        assert respuesta.status_code == 201, respuesta.json()
+
+    registrar_venta(1, cabeceras_vendedor)  # una venta de la vendedora
+    registrar_venta(2, cabeceras_admin)     # y una del admin
+
+    hoy = venta_service.hoy().isoformat()
+
+    # admin ve las 2 ventas de hoy
+    cuerpo_admin = cliente.get(f"/ventas/?fecha={hoy}", headers=cabeceras_admin).json()
+    assert cuerpo_admin["total"] == 2
+    assert len(cuerpo_admin["items"]) == 2
+
+    # la vendedora solo ve la suya, aunque el día sea el mismo
+    cuerpo_vendedor = cliente.get(f"/ventas/?fecha={hoy}", headers=cabeceras_vendedor).json()
+    assert cuerpo_vendedor["total"] == 1
+    assert len(cuerpo_vendedor["items"]) == 1
+
+    # un día sin ventas: total 0 y página vacía, no error
+    sin_ventas = (venta_service.hoy() + timedelta(days=1)).isoformat()
+    cuerpo_otro_dia = cliente.get(f"/ventas/?fecha={sin_ventas}", headers=cabeceras_admin).json()
+    assert cuerpo_otro_dia["total"] == 0
+    assert cuerpo_otro_dia["items"] == []
+
+    # la paginación aplica dentro del filtro: limit=1 conserva el total 2
+    pagina = cliente.get(f"/ventas/?fecha={hoy}&limit=1", headers=cabeceras_admin).json()
+    assert pagina["total"] == 2
+    assert len(pagina["items"]) == 1
+    assert pagina["limit"] == 1

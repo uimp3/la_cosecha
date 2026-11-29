@@ -1,5 +1,7 @@
 """Tests de rate limiting en POST /auth/login: exceder el límite devuelve 429."""
 
+import pytest
+
 datos = {"username": "nadie@example.com", "password": "clave-errada"}
 
 
@@ -46,3 +48,33 @@ def test_sin_header_de_proxy_usa_la_ip_del_cliente(cliente):
         cliente.post("/auth/login", data=datos)
     respuesta = cliente.post("/auth/login", data=datos)
     assert respuesta.status_code == 429
+
+
+@pytest.mark.parametrize("spoof", ["texto-que-no-es-ip", "999.999.1.1", ""])
+def test_header_de_proxy_invalido_se_ignora(cliente, spoof):
+    # un X-Forwarded-For con basura no se confía: la bolsa es la IP directa,
+    # igual que si el header no existiera
+    headers_con_basura = {"X-Forwarded-For": spoof}
+    for _ in range(5):
+        cliente.post("/auth/login", data=datos, headers=headers_con_basura)
+    respuesta = cliente.post("/auth/login", data=datos, headers=headers_con_basura)
+    assert respuesta.status_code == 429  # misma IP directa: límite agotado
+
+
+def test_trust_proxy_headers_false_usa_la_ip_directa(cliente):
+    # con la confianza al proxy apagada, ni un X-Forwarded-For válido cambia
+    # la bolsa: todos los intentos caen en la IP directa
+    from app.config.settings import settings
+
+    settings.trust_proxy_headers = False
+    try:
+        for _ in range(5):
+            cliente.post("/auth/login", data=datos, headers={"X-Forwarded-For": "203.0.113.77"})
+        respuesta = cliente.post("/auth/login", data=datos, headers={"X-Forwarded-For": "203.0.113.77"})
+        assert respuesta.status_code == 429
+
+        # y una IP de proxy distinta NO abre bolsa nueva: la llave es la directa
+        respuesta_otra = cliente.post("/auth/login", data=datos, headers={"X-Forwarded-For": "203.0.113.99"})
+        assert respuesta_otra.status_code == 429
+    finally:
+        settings.trust_proxy_headers = True
