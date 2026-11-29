@@ -58,6 +58,32 @@ la_cosecha/
 └── requirements.txt
 ```
  
+## Arquitectura
+
+Flujo de una petición: los routers exponen los endpoints y validan la entrada con los schemas, los services concentran la lógica de negocio, y los models (SQLAlchemy) hablan con PostgreSQL.
+
+```mermaid
+flowchart LR
+    C[Cliente / front] --> R[Routers<br/>app/routers]
+    R --> S[Services<br/>app/services]
+    S --> M[Models<br/>app/models]
+    M --> DB[(PostgreSQL)]
+    SEC[Seguridad<br/>JWT + roles] --> R
+    SCH[Schemas<br/>Pydantic] --> R
+```
+
+### Decisiones de arquitectura (ADRs)
+
+Cada decisión relevante del código está documentada en [`docs/adr/`](docs/adr/) con el formato ligero contexto → opciones → decisión → consecuencias:
+
+| ADR | Decisión | Archivo |
+|---|---|---|
+| [ADR 0001](docs/adr/0001-argon2-para-hashear-contrasenas.md) | Argon2id (vía `pwdlib`) para hashear contraseñas, en vez de bcrypt | `docs/adr/0001` |
+| [ADR 0002](docs/adr/0002-descuento-de-stock-en-transaccion-unica.md) | Validar y descontar el stock en una sola transacción con `FOR UPDATE` | `docs/adr/0002` |
+| [ADR 0003](docs/adr/0003-totales-calculados-en-el-backend.md) | Subtotales y total calculados en el backend, nunca en el cliente | `docs/adr/0003` |
+| [ADR 0004](docs/adr/0004-jwt-con-roles-en-base-de-datos.md) | JWT con `sub` y `exp`; el rol se valida contra la base de datos | `docs/adr/0004` |
+| [ADR 0005](docs/adr/0005-guardia-de-seguridad-en-conftest-y-perfil-tests-de-docker-compose.md) | Base de pruebas aislada: guardia en `conftest.py` y perfil `tests` de docker-compose | `docs/adr/0005` |
+
 ## Correr el proyecto en local
  
 1. Crear la base de datos `la_cosecha` en PostgreSQL.
