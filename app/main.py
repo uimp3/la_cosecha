@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import models
+import app.models  # registra los modelos en Base.metadata antes de create_all
 from app.config.database import Base, SesionLocal, engine
 from app.config.settings import settings
 from app.errores import registrar_manejadores

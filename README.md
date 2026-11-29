@@ -1,4 +1,6 @@
 # 🌾 La Cosecha · API de inventario y ventas
+
+[![CI](https://github.com/uimp3/la_cosecha/actions/workflows/ci.yml/badge.svg)](https://github.com/uimp3/la_cosecha/actions/workflows/ci.yml)
  
 Backend de la tienda de Doña Marta en Zipaquirá: inventario, ventas con control de stock, usuarios con roles y carga del inventario desde Excel.
  

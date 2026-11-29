@@ -1,0 +1,19 @@
+# -*- coding: utf-8 -*-
+# Configuración de pytest y cobertura para La Cosecha.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=app --cov-report=term-missing --cov-fail-under=70"
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint.per-file-ignores]
+# Referencias adelantadas de SQLAlchemy para evitar imports circulares.
+"app/models/*" = ["F821"]
