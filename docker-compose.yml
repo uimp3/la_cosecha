@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:16-alpine
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_DB: la_cosecha
+      POSTGRES_USER: postgres
+      # POSTGRES_PASSWORD se toma del .env (ver .env.example: TU_CONTRASENA)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-TU_CONTRASENA}
+    ports:
+      - "5432:5432"
+    volumes:
+      - datos_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d la_cosecha"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Dentro de la red de compose el host de la db es el nombre del servicio.
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-TU_CONTRASENA}@db:5432/la_cosecha
+      SECRET_KEY: ${SECRET_KEY:-CAMBIA_ESTA_CLAVE_SECRETA}
+      ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Marta Ruiz}
+      ADMIN_CORREO: ${ADMIN_CORREO:-marta@lacosecha.com}
+      ADMIN_CONTRASENA: ${ADMIN_CONTRASENA:-CAMBIA_ESTA_CONTRASENA}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Base exclusiva para la suite de tests (conftest.py apunta a localhost:5434 y la_cosecha_test).
+  # Solo arranca con el perfil "tests": docker compose --profile tests up -d testdb
+  testdb:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: la_cosecha_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d la_cosecha_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    profiles: ["tests"]
+
+volumes:
+  datos_db:

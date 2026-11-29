@@ -104,3 +104,36 @@ Este proyecto parte del proyecto base y del README original de **Ana Alvarado**,
  
 - Proyecto base y README original: © 2026 Ana Alvarado.
 - Desarrollo, adaptación y despliegue: Edwin Danilo Muñoz Tulcan.
+
+---
+
+## Docker
+
+### Levantar API + PostgreSQL
+
+`ash
+docker compose up --build
+`
+
+- API en http://localhost:8000 (documentación interactiva: http://localhost:8000/docs)
+- DB en 5432 con volumen persistente datos_db
+- La API espera a que la db esté sana (healthcheck + depends_on: condition: service_healthy)
+
+Variables: copia .env.example a .env para personalizarlas (SECRET_KEY, credenciales
+del admin, etc.). Si no existe .env, se usan los valores por defecto del compose.
+
+### Correr la suite de tests contra el compose
+
+La suite (	ests/conftest.py) apunta a la_cosecha_test en localhost:5434.
+El compose incluye un servicio 	estdb con ese mapeo, bajo el perfil 	ests:
+
+`ash
+# Si ya existe un contenedor standalone llamado la_cosecha_test, deténlo:
+docker stop la_cosecha_test
+
+# Arranca la base de pruebas del compose y corre los tests localmente:
+docker compose --profile tests up -d testdb
+python -m pytest
+`
+
+La API misma no se toca: los tests usan su propia base, nunca datos_db.
