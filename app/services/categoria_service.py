@@ -1,12 +1,14 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.categoria_model import Categoria
 from app.schemas.categoria_schema import CategoriaCrear
 
 
-def listar_categorias(db: Session):
-    return db.scalars(select(Categoria).order_by(Categoria.id)).all()
+def listar_categorias(db: Session, skip: int = 0, limit: int = 50) -> tuple[int, list[Categoria]]:
+    total = db.scalar(select(func.count()).select_from(Categoria))
+    items = db.scalars(select(Categoria).order_by(Categoria.id).offset(skip).limit(limit)).all()
+    return total, list(items)
 
 
 def buscar_categoria(db: Session, categoria_id: int):

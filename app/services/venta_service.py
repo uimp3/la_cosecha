@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config.settings import settings
@@ -29,7 +29,9 @@ def buscar_venta(db: Session, venta_id: int):
     return db.scalar(_consulta_con_detalles().where(Venta.id == venta_id))
 
 
-def listar_ventas(db: Session, dia: date, vendedor_id: int | None = None):
+def listar_ventas(
+    db: Session, dia: date, vendedor_id: int | None = None, skip: int = 0, limit: int = 50
+) -> tuple[int, list[Venta]]:
     inicio = datetime.combine(dia, time.min, tzinfo=ZONA_TIENDA)
     fin = inicio + timedelta(days=1)
     consulta = (
@@ -39,7 +41,9 @@ def listar_ventas(db: Session, dia: date, vendedor_id: int | None = None):
     )
     if vendedor_id is not None:
         consulta = consulta.where(Venta.vendedor_id == vendedor_id)
-    return db.scalars(consulta).all()
+    total = db.scalar(select(func.count()).select_from(consulta.subquery()))
+    items = db.scalars(consulta.offset(skip).limit(limit)).all()
+    return total, list(items)
 
 
 def registrar_venta(db: Session, datos: VentaCrear, vendedor: Usuario):

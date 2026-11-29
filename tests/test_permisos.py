@@ -105,7 +105,8 @@ def test_anonimo_no_puede_nada(cliente, categoria, producto):
 def test_vendedor_puede_leer_productos(cliente, cabeceras_vendedor, producto):
     respuesta = cliente.get(BASE + "/", headers=cabeceras_vendedor)
     assert respuesta.status_code == 200
-    assert [p["nombre"] for p in respuesta.json()] == ["Manzana"]
+    assert respuesta.json()["total"] == 1
+    assert [p["nombre"] for p in respuesta.json()["items"]] == ["Manzana"]
 
 
 def test_login_real_entrega_token_valido(cliente, vendedor):

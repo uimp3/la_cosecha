@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.detalle_venta_model import DetalleVenta
@@ -6,8 +6,10 @@ from app.models.producto_model import Producto
 from app.schemas.producto_schema import ProductoCrear
 
 
-def listar_productos(db: Session):
-    return db.scalars(select(Producto).order_by(Producto.id)).all()
+def listar_productos(db: Session, skip: int = 0, limit: int = 50) -> tuple[int, list[Producto]]:
+    total = db.scalar(select(func.count()).select_from(Producto))
+    items = db.scalars(select(Producto).order_by(Producto.id).offset(skip).limit(limit)).all()
+    return total, list(items)
 
 
 def buscar_producto(db: Session, producto_id: int):

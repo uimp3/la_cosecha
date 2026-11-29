@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
@@ -9,8 +9,10 @@ from app.seguridad.contrasenas import hashear, verificar
 HASH_FALSO = hashear("contrasena-de-relleno")
 
 
-def listar_usuarios(db: Session):
-    return db.scalars(select(Usuario).order_by(Usuario.id)).all()
+def listar_usuarios(db: Session, skip: int = 0, limit: int = 50) -> tuple[int, list[Usuario]]:
+    total = db.scalar(select(func.count()).select_from(Usuario))
+    items = db.scalars(select(Usuario).order_by(Usuario.id).offset(skip).limit(limit)).all()
+    return total, list(items)
 
 
 def buscar_usuario(db: Session, usuario_id: int):
