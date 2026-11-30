@@ -26,6 +26,7 @@ El contexto funcional es una tienda de abarrotes (La Cosecha, en Zipaquirá): el
 | Cualquiera puede modificar precios o eliminar productos | Autorización por roles: solo `admin` modifica productos e importa inventario |
 | Totales inconsistentes entre cliente y servidor | El backend calcula subtotales y total con los precios guardados al momento de la venta, nunca el cliente |
 | El inventario vive en hojas de cálculo | `POST /productos/importar` carga el inventario desde `.xlsx` con validación all-or-nothing (un solo error descarta todo el archivo) |
+| Reponer mayoreo es tipear a mano | `POST /productos/importar-api` importa el catálogo de mayoreo de DistriOfertas (completo o por término de búsqueda) con upsert: crea nuevos, completa precios y categorías, nunca borra |
 | Abuso del endpoint de autenticación | Rate limiting en `POST /auth/login`: 5 intentos por minuto por IP, con respuesta `429` y `Retry-After` |
 | Listados sin control de volumen | Paginación en los cuatro listados con límite máximo de página |
 
@@ -86,6 +87,7 @@ Estos mecanismos no son adorno: cada uno responde a un riesgo concreto del siste
 | `GET /productos/` | Listar inventario (paginado: `skip`/`limit`) | Con sesión |
 | `POST /productos/` · `PUT` · `DELETE` | Gestionar productos | Admin |
 | `POST /productos/importar` | Cargar inventario desde Excel | Admin |
+| `POST /productos/importar-api` | Importar productos de mayoreo desde la API de DistriOfertas (`{"modo": "completo"}` o `{"modo": "busqueda", "q": "arroz"}`) | Admin |
 | `GET /categorias/` | Listar categorías (paginado: `skip`/`limit`) | Con sesión |
 | `POST /ventas/` | Registrar una venta | Con sesión |
 | `GET /ventas/?fecha=AAAA-MM-DD` | Ventas del día (admin: todas · vendedor: las suyas), paginado | Con sesión |
@@ -134,6 +136,7 @@ Cada decisión relevante del código está documentada en [`docs/adr/`](docs/adr
 | [ADR 0003](docs/adr/0003-totales-calculados-en-el-backend.md) | Subtotales y total calculados en el backend, nunca en el cliente | `docs/adr/0003` |
 | [ADR 0004](docs/adr/0004-jwt-con-roles-en-base-de-datos.md) | JWT con `sub` y `exp`; el rol se valida contra la base de datos | `docs/adr/0004` |
 | [ADR 0005](docs/adr/0005-guardia-de-seguridad-en-conftest-y-perfil-tests-de-docker-compose.md) | Base de pruebas aislada: guardia en `conftest.py` y perfil `tests` de docker-compose | `docs/adr/0005` |
+| [ADR 0006](docs/adr/0006-importacion-desde-distriofertas.md) | Importar mayoreo desde DistriOfertas: upsert sin borrado, dedupe por nombre normalizado y mapeo de categorías en código | `docs/adr/0006` |
 
 ## Ejecución local
 
@@ -198,6 +201,8 @@ Variables: copia `.env.example` a `.env` para personalizarlas (`SECRET_KEY`, cre
 | `ECHO_SQL` | `true` para ver el SQL en la terminal (solo desarrollo) |
 | `LOGIN_RATE_LIMIT` | Límite de intentos de login por IP, formato slowapi (por defecto `5/minute`) |
 | `TRUST_PROXY_HEADERS` | `true` (por defecto) para contar la IP real desde `X-Forwarded-For` detrás del proxy de Render; `false` si la API recibe peticiones directas |
+| `DISTRIOFERTAS_URL` | Base de la API pública de mayoreo (por defecto `https://distriofertas.com.co/api`) |
+| `DISTRIOFERTAS_TIMEOUT_SEGUNDOS` | Timeout del cliente HTTP hacia DistriOfertas (por defecto `30`) |
 
 ## Despliegue
 
