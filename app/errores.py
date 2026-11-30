@@ -16,6 +16,12 @@ class ErrorDeNegocio(Exception):
         self.errores = errores or []
 
 
+class ErrorProveedor(ErrorDeNegocio):
+    """El proveedor externo (fuera de nuestro control) falló: caída, timeout o mala respuesta."""
+
+    codigo_http = 502
+
+
 class NoEncontrado(ErrorDeNegocio):
     codigo_http = 404
 
