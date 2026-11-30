@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     zona_horaria_horas: int = -5
     login_rate_limit: str = "5/minute"
     trust_proxy_headers: bool = True
+    distriofertas_url: str = "https://distriofertas.com.co/api"
+    distriofertas_timeout_segundos: float = 30
 
     model_config = SettingsConfigDict(env_file=".env")
 
