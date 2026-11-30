@@ -1,11 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
 from app.config.database import SesionDB
+from app.schemas.importacion_api_schema import ImportarApiPeticion, ResultadoImportacionApi
 from app.schemas.importacion_schema import ResultadoImportacion
 from app.schemas.paginacion_schema import Pagina, PaginaParams, armar_pagina
 from app.schemas.producto_schema import ProductoCrear, ProductoRespuesta
 from app.seguridad.dependencias import exigir_admin, obtener_usuario_actual
-from app.services import categoria_service, importacion_service, producto_service
+from app.services import (
+    categoria_service,
+    importacion_api_service,
+    importacion_service,
+    producto_service,
+)
 
 router = APIRouter(
     prefix="/productos",
@@ -58,6 +64,29 @@ def importar(archivo: UploadFile, db: SesionDB):
     """
     contenido = archivo.file.read()
     return importacion_service.importar_inventario(db, archivo.filename or "", contenido)
+
+
+@router.post(
+    "/importar-api",
+    response_model=ResultadoImportacionApi,
+    dependencies=[Depends(exigir_admin)],
+    summary="Importar productos de mayoreo desde la API de DistriOfertas",
+    responses={
+        422: {"description": "La respuesta del proveedor trajo productos inválidos. No se guarda nada"},
+        502: {"description": "DistriOfertas no respondió o respondió mal"},
+    },
+)
+def importar_api(datos: ImportarApiPeticion, db: SesionDB):
+    """
+    Hace **upsert** contra el catálogo desde la API pública de DistriOfertas (mayoreo).
+
+    - `{"modo": "completo"}`: recorre todo el catálogo (~3.000 productos).
+    - `{"modo": "busqueda", "q": "arroz"}`: importa solo lo que calce con el término.
+
+    Inserta los productos nuevos y actualiza precio y categoría de los existentes;
+    nunca elimina nada. Correrlo dos veces no duplica productos.
+    """
+    return importacion_api_service.importar_de_api(db, datos)
 
 
 @router.put(
