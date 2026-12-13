@@ -136,7 +136,16 @@
   }
   .filtros input:focus,.filtros select:focus{outline:2px solid rgba(139,92,246,.35);border-color:var(--morado)}
   .chk{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:var(--gris);cursor:pointer}
-  .tabla-scroll{max-height:440px;overflow:auto;border-radius:0 0 12px 12px}
+  .tabla-scroll{max-height:440px;overflow:auto;border-radius:0 0 12px 12px;min-height:300px}
+  .paginador{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:12px 2px 0;min-height:48px;
+  }
+  .paginador[hidden]{display:none}
+  .pag-info{display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--gris);font-size:13px;text-align:center}
+  .pag-info b{color:var(--tinta);font-weight:700}
+  .pag-total{font-size:12px;color:var(--gris)}
+  .paginador .btn:disabled{opacity:.38;cursor:not-allowed}
   table{width:100%;border-collapse:collapse}
   thead th{position:sticky;top:0;z-index:2;background:rgba(15,23,42,.96);box-shadow:inset 0 -1px 0 var(--gris-suave)}
   th{text-align:left;font-size:12.5px;color:var(--gris);font-weight:600;padding:11px 20px;background:rgba(148,163,184,.06);white-space:nowrap}
@@ -480,6 +489,11 @@
           <tbody id="tabla-inventario"></tbody>
         </table>
       </div>
+      <div class="paginador" id="pag-inventario" hidden>
+        <button class="btn btn-suave" id="pag-inv-prev" aria-label="Ir a la página anterior del inventario">‹ Anterior</button>
+        <div class="pag-info" id="pag-inv-info" aria-live="polite"></div>
+        <button class="btn btn-suave" id="pag-inv-next" aria-label="Ir a la página siguiente del inventario">Siguiente ›</button>
+      </div>
     </div>
 
   </section>
@@ -545,7 +559,17 @@
     </div>
 
     <div class="venta-grid">
-      <div><div class="catalogo" id="catalogo-venta"></div></div>
+      <div>
+        <div class="filtros" style="margin-bottom:12px">
+          <input type="search" id="f-catalogo" placeholder="Buscar producto en esta página…" aria-label="Buscar producto en la página actual">
+        </div>
+        <div class="catalogo" id="catalogo-venta"></div>
+        <div class="paginador" id="pag-catalogo" hidden>
+          <button class="btn btn-suave" id="pag-cat-prev" aria-label="Ir a la página anterior del catálogo">‹ Anterior</button>
+          <div class="pag-info" id="pag-cat-info" aria-live="polite"></div>
+          <button class="btn btn-suave" id="pag-cat-next" aria-label="Ir a la página siguiente del catálogo">Siguiente ›</button>
+        </div>
+      </div>
       <div class="ticket">
         <div class="ticket-cab"><span>🧾</span><h3>Venta actual</h3></div>
         <div class="ticket-cuerpo" id="ticket-cuerpo"><div class="ticket-vacio">Toca un producto para empezar</div></div>
@@ -1153,7 +1177,45 @@
   /* =========================================================
      ESTADO DE LA PANTALLA
      ========================================================= */
+  /* Paginación real: solo se carga la página que muestra cada pantalla.
+     `productos` guarda los items de la página activa; `productosCache` guarda
+     los productos ya vistos en la sesión para que el ticket no pierda su
+     contenido al pasar de página. */
+  const PRODUCTOS_POR_PAGINA = 50;
+  const TAMANO_LISTA_PEQUENA = 100;
   let productos = [];
+  let totalProductos = 0;
+  let productosCache = new Map();
+  let pantallaProductos = "inventario";   // qué página está cargada ahora mismo
+  const paginaProductos = { inventario: 1, catalogo: 1 };
+
+  const paginaPantallaProductos = () => pantallaProductos === "venta" ? paginaProductos.catalogo : paginaProductos.inventario;
+
+  function ponerPaginaProductos(sobre){
+    productos = sobre.items;
+    totalProductos = sobre.total;
+    productos.forEach(p => productosCache.set(p.id, p));
+  }
+
+  async function traerPaginaProductos(pag){
+    /* Si la página pedida quedó vacía (p. ej. se borró el último producto de
+       la última página), vuelve a la primera y re-trae, para no mostrar una
+       tabla fantasma. */
+    let sobre = await pedirSobre("/productos/", (pag - 1) * PRODUCTOS_POR_PAGINA, PRODUCTOS_POR_PAGINA);
+    if (sobre && sobre.items.length === 0 && sobre.total > 0 && pag > 1){
+      if (pantallaProductos === "venta") paginaProductos.catalogo = 1; else paginaProductos.inventario = 1;
+      pag = 1;
+      sobre = await pedirSobre("/productos/", 0, PRODUCTOS_POR_PAGINA);
+    }
+    return sobre;
+  }
+
+  async function cargarProductos(){
+    const sobre = await traerPaginaProductos(paginaPantallaProductos());
+    if (sobre) ponerPaginaProductos(sobre);
+    pintarTodo();
+  }
+
   let categorias = [];
 
   const nombreCategoria = id => {
@@ -1163,38 +1225,61 @@
 
   let usuarios = [];
 
-  async function pedirLista(rutaBase, query){
-    /* Pide un listado paginado (sobre {total, skip, limit, items}) y devuelve el array completo.
-       Si el backend responde un array plano (versión antigua o modo demo), lo devuelve tal cual. */
-    const pedirPagina = (q) => pedir("GET", rutaBase + (q ? `?${q}` : ""));
-    let res = await pedirPagina(query);
-    if (res.status !== 200) return [];
+  async function pedirSobre(ruta, skip, limit, query){
+    /* Pide UNA página del sobre {total, skip, limit, items} que devuelve la API.
+       Nunca encadena páginas: cada pantalla pide solo lo que muestra.
+       Si el backend responde un array plano (modo demo o versión antigua), lo
+       envuelve como una sola página para que la UI funcione igual.
+       `query` solo lleva filtros propios del listado (p. ej. fecha=...); el
+       limit se agrega aquí, una sola vez, sin duplicar parámetros. */
+    const qs = [query, `skip=${skip}`, `limit=${limit}`].filter(Boolean).join("&");
+    const res = await pedir("GET", `${ruta}?${qs}`);
+    if (res.status !== 200 || !res.datos) return null;
     const datos = res.datos;
-    if (Array.isArray(datos)) return datos;            // sin paginación (compatibilidad)
-    if (!datos || !Array.isArray(datos.items)) return [];
-    const items = [...datos.items];
-    const total = datos.total ?? items.length;
-    const paginas = Math.ceil(total / (datos.limit || 50));
-    for (let p = 2; p <= paginas && items.length < total; p++){
-      const q2 = [query, `limit=${datos.limit || 50}`, `skip=${(p - 1) * (datos.limit || 50)}`].filter(Boolean).join("&");
-      res = await pedirPagina(q2);
-      if (res.status !== 200 || !res.datos?.items) break;
-      items.push(...res.datos.items);
-    }
-    return items;
+    if (Array.isArray(datos)) return { total: datos.length, skip, limit, items: datos };
+    if (!Array.isArray(datos.items)) return null;
+    return {
+      total: datos.total ?? datos.items.length,
+      skip: datos.skip ?? skip,
+      limit: datos.limit ?? limit,
+      items: datos.items,
+    };
+  }
+
+  const formatoMiles = n => Number(n).toLocaleString("es-CO");
+
+  const cajasPaginador = {
+    inventario: { contenedor: $("pag-inventario"), prev: $("pag-inv-prev"), next: $("pag-inv-next"), info: $("pag-inv-info") },
+    catalogo: { contenedor: $("pag-catalogo"), prev: $("pag-cat-prev"), next: $("pag-cat-next"), info: $("pag-cat-info") },
+  };
+
+  /* ---------- paginador compartido (accesible y sin saltos de layout) ---------- */
+  function pintarPaginador(caja, pagina, total, tamano, etiqueta){
+    /* caja: {contenedor, prev, next, info}; pinta estados disabled y el total.
+       El contenedor tiene min-height fija en CSS: la tabla no salta al cambiar de página. */
+    const paginas = total > 0 ? Math.max(1, Math.ceil(total / tamano)) : 1;
+    const mostrar = paginas > 1;
+    caja.contenedor.hidden = !mostrar;
+    caja.prev.disabled = pagina <= 1;
+    caja.next.disabled = pagina >= paginas;
+    caja.info.innerHTML =
+      `<span>Página <b>${pagina}</b> de <b>${paginas}</b></span>` +
+      (total > 0 ? `<span class="pag-total">${formatoMiles(total)} ${etiqueta}</span>` : "");
   }
 
   async function cargarTodo(){
+    /* Recarga los 4 listados con UNA petición cada uno.
+       Productos solo trae la página que se está viendo (inventario o catálogo);
+       categorías y usuarios son listas pequeñas: limit=100 basta una sola vez. */
     if (!usuarioActual) return;
-    const [rc, rp] = await Promise.all([
-      pedirLista("/categorias/", "limit=100"),
-      pedirLista("/productos/", "limit=100")
+    const [rc, rp, ru] = await Promise.all([
+      pedirSobre("/categorias/", 0, TAMANO_LISTA_PEQUENA),
+      traerPaginaProductos(paginaPantallaProductos()),
+      usuarioActual.rol === "admin" ? pedirSobre("/usuarios/", 0, TAMANO_LISTA_PEQUENA) : Promise.resolve(null),
     ]);
-    if (rc.length) categorias = rc;
-    if (rp.length) productos = rp;
-    if (usuarioActual && usuarioActual.rol === "admin"){
-      usuarios = await pedirLista("/usuarios/", "limit=100");
-    }
+    if (rc) categorias = rc.items;
+    if (rp) ponerPaginaProductos(rp);
+    if (ru) usuarios = ru.items;
     pintarTodo();
   }
 
@@ -1371,6 +1456,12 @@
   function irA(pantalla){
     navItems.forEach(x => x.classList.toggle("activo", x.dataset.pantalla === pantalla));
     document.querySelectorAll(".pantalla").forEach(p => p.classList.toggle("visible", p.id === pantalla));
+    /* la página de productos se trae al entrar a su pantalla: inventario y
+       catálogo de venta tienen cursores independientes, cada uno recuerda dónde iba */
+    if ((pantalla === "inventario" || pantalla === "venta") && pantallaProductos !== pantalla){
+      pantallaProductos = pantalla;
+      cargarProductos();
+    }
     if (pantalla === "ventas" && usuarioActual) cargarVentas();
   }
   navItems.forEach(b => b.addEventListener("click", () => irA(b.dataset.pantalla)));
@@ -1389,7 +1480,10 @@
   }
 
   function pintarInventario(){
-    $("kpi-productos").textContent = productos.length;
+    /* El KPI "Productos registrados" usa el total del sobre: el real, sin descargar todo.
+       Los otros 3 KPIs se calculan sobre la página cargada (una petición = una página). */
+    $("kpi-productos").textContent = formatoMiles(totalProductos);
+    $("kpi-productos").title = "Total real del inventario (viene del sobre paginado)";
     $("kpi-valor").textContent = peso(productos.reduce((s, p) => s + p.precio * p.stock, 0));
     $("kpi-bajo").textContent = productos.filter(p => p.stock > 0 && p.stock <= STOCK_BAJO).length;
     $("kpi-agotados").textContent = productos.filter(p => p.stock === 0).length;
@@ -1407,29 +1501,35 @@
     if (lista.length === 0){
       tbody.innerHTML = `<tr><td colspan="6" class="vacio">${productos.length === 0
         ? "No hay productos todavía."
-        : "Ningún producto coincide con el filtro."}</td></tr>`;
-      return;
+        : "Ningún producto coincide con el filtro en esta página. Cambia de página o afina la búsqueda."}</td></tr>`;
+    } else {
+      tbody.innerHTML = lista.map(p => {
+        let clase = "stock-ok", pin = "";
+        if (p.stock === 0){ clase = "stock-cero"; pin = '<span class="pin rojo">Agotado</span>'; }
+        else if (p.stock <= STOCK_BAJO){ clase = "stock-bajo"; pin = '<span class="pin ambar">Pedir</span>'; }
+        const nc = nombreCategoria(p.categoria_id);
+        return `<tr>
+          <td class="idcol">${p.id}</td>
+          <td class="prod">${emojiDe(nc)} ${esc(p.nombre)}${pin}</td>
+          <td><span class="cat">${esc(nc)}</span></td>
+          <td class="precio">${peso(p.precio)}</td>
+          <td class="${clase}">${p.stock} und</td>
+          <td><div class="acciones solo-admin">
+            <button class="icono" title="Editar" data-editar="${p.id}">✏️</button>
+            <button class="icono borrar" title="Eliminar" data-borrar="${p.id}">🗑️</button>
+          </div></td>
+        </tr>`;
+      }).join("");
     }
-    tbody.innerHTML = lista.map(p => {
-      let clase = "stock-ok", pin = "";
-      if (p.stock === 0){ clase = "stock-cero"; pin = '<span class="pin rojo">Agotado</span>'; }
-      else if (p.stock <= STOCK_BAJO){ clase = "stock-bajo"; pin = '<span class="pin ambar">Pedir</span>'; }
-      const nc = nombreCategoria(p.categoria_id);
-      return `<tr>
-        <td class="idcol">${p.id}</td>
-        <td class="prod">${emojiDe(nc)} ${esc(p.nombre)}${pin}</td>
-        <td><span class="cat">${esc(nc)}</span></td>
-        <td class="precio">${peso(p.precio)}</td>
-        <td class="${clase}">${p.stock} und</td>
-        <td><div class="acciones solo-admin">
-          <button class="icono" title="Editar" data-editar="${p.id}">✏️</button>
-          <button class="icono borrar" title="Eliminar" data-borrar="${p.id}">🗑️</button>
-        </div></td>
-      </tr>`;
-    }).join("");
+    pintarPaginador(cajasPaginador.inventario, paginaPantallaProductos(), totalProductos, PRODUCTOS_POR_PAGINA, "productos");
   }
 
   ["f-buscar", "f-categoria", "f-bajo"].forEach(id => $(id).addEventListener("input", pintarInventario));
+
+  $("pag-inv-prev").addEventListener("click", () => { paginaProductos.inventario--; cargarProductos(); });
+  $("pag-inv-next").addEventListener("click", () => { paginaProductos.inventario++; cargarProductos(); });
+  $("pag-cat-prev").addEventListener("click", () => { paginaProductos.catalogo--; cargarProductos(); });
+  $("pag-cat-next").addEventListener("click", () => { paginaProductos.catalogo++; cargarProductos(); });
 
   $("tabla-inventario").addEventListener("click", e => {
     const ed = e.target.closest("[data-editar]");
@@ -1664,19 +1764,29 @@
     const cat = $("catalogo-venta");
     if (productos.length === 0){
       cat.innerHTML = '<div class="vacio">No hay productos en el inventario.</div>';
+      pintarPaginador(cajasPaginador.catalogo, paginaPantallaProductos(), totalProductos, PRODUCTOS_POR_PAGINA, "productos");
       return;
     }
-    cat.innerHTML = productos.map(p => {
-      const enTicket = ticket[p.id] || 0;
-      const agotado = p.stock - enTicket <= 0;
-      return `<button class="prod-card" data-id="${p.id}" ${agotado ? "disabled" : ""}>
-        <div class="emoji">${emojiDe(nombreCategoria(p.categoria_id))}</div>
-        <div class="n">${esc(p.nombre)}</div>
-        <div class="p">${peso(p.precio)}</div>
-        <div class="s">${p.stock === 0 ? "Sin stock" : (p.stock - enTicket) + " disponibles"}</div>
-      </button>`;
-    }).join("");
+    /* la búsqueda es sobre la página cargada: para encontrar algo que no esté
+       aquí, se pasa de página con el paginador */
+    const texto = $("f-catalogo").value.trim().toLowerCase();
+    const lista = productos.filter(p => !texto || p.nombre.toLowerCase().includes(texto));
+    cat.innerHTML = lista.length === 0
+      ? '<div class="vacio">Ningún producto coincide en esta página. Cambia de página con el paginador.</div>'
+      : lista.map(p => {
+        const enTicket = ticket[p.id] || 0;
+        const agotado = p.stock - enTicket <= 0;
+        return `<button class="prod-card" data-id="${p.id}" ${agotado ? "disabled" : ""}>
+          <div class="emoji">${emojiDe(nombreCategoria(p.categoria_id))}</div>
+          <div class="n">${esc(p.nombre)}</div>
+          <div class="p">${peso(p.precio)}</div>
+          <div class="s">${p.stock === 0 ? "Sin stock" : (p.stock - enTicket) + " disponibles"}</div>
+        </button>`;
+      }).join("");
+    pintarPaginador(cajasPaginador.catalogo, paginaPantallaProductos(), totalProductos, PRODUCTOS_POR_PAGINA, "productos");
   }
+
+  $("f-catalogo").addEventListener("input", pintarCatalogo);
 
   $("catalogo-venta").addEventListener("click", e => {
     const b = e.target.closest(".prod-card");
@@ -1696,7 +1806,11 @@
   }
 
   function pintarTicket(){
-    Object.keys(ticket).forEach(id => { if (!productos.some(p => p.id === Number(id))) delete ticket[id]; });
+    /* El ticket se pinta contra la caché de productos ya vistos: cambiar de
+       página del catálogo no borra lo que la vendedora ya puso en la venta.
+       (Si alguien dejó un producto en el ticket y lo borran del inventario,
+       al cobrar el backend responde 404 y se avisa.) */
+    Object.keys(ticket).forEach(id => { if (!productosCache.has(Number(id))) delete ticket[id]; });
     const ids = Object.keys(ticket);
     const cuerpo = $("ticket-cuerpo");
     if (ids.length === 0){
@@ -1708,7 +1822,7 @@
     }
     let total = 0, items = 0;
     cuerpo.innerHTML = ids.map(id => {
-      const p = productos.find(x => x.id === Number(id));
+      const p = productosCache.get(Number(id));
       const cant = ticket[id];
       const sub = p.precio * cant;
       total += sub; items += cant;
@@ -1726,7 +1840,7 @@
   $("btn-cobrar").addEventListener("click", async () => {
     const detalles = Object.entries(ticket).map(([id, cantidad]) => ({ producto_id: Number(id), cantidad }));
     if (detalles.length === 0) return;
-    const previa = detalles.reduce((s, d) => s + productos.find(p => p.id === d.producto_id).precio * d.cantidad, 0);
+    const previa = detalles.reduce((s, d) => s + productosCache.get(d.producto_id).precio * d.cantidad, 0);
     $("btn-cobrar").disabled = true;
     const res = await pedir("POST", "/ventas/", { detalles });
     if (res.status === 201){
@@ -1746,14 +1860,19 @@
      VENTAS DEL DÍA
      ========================================================= */
   let ventas = [];
+  let totalVentasDia = 0;
   const dosDigitos = n => String(n).padStart(2, "0");
   const fechaLocalISO = d => `${d.getFullYear()}-${dosDigitos(d.getMonth() + 1)}-${dosDigitos(d.getDate())}`;
   const hoyISO = () => fechaLocalISO(new Date());
   $("v-fecha").value = hoyISO();
 
   async function cargarVentas(){
+    /* Una sola página del sobre con el filtro del día (sin bucle de páginas):
+       el KPI "Ventas" muestra el total real, la lista muestra las últimas 50. */
     const fecha = $("v-fecha").value || hoyISO();
-    ventas = await pedirLista("/ventas/", `fecha=${fecha}`);
+    const sobre = await pedirSobre("/ventas/", 0, 50, `fecha=${fecha}`);
+    ventas = sobre ? sobre.items : [];
+    totalVentasDia = sobre ? sobre.total : 0;
     pintarVentas();
   }
 
@@ -1762,7 +1881,8 @@
     const total = ventas.reduce((s, v) => s + v.total, 0);
     const unidades = ventas.reduce((s, v) => s + v.detalles.reduce((t, d) => t + d.cantidad, 0), 0);
     $("kv-total").textContent = peso(total);
-    $("kv-cantidad").textContent = ventas.length;
+    $("kv-cantidad").textContent = formatoMiles(totalVentasDia);
+    $("kv-cantidad").title = "Total real de ventas del día (viene del sobre paginado)";
     $("kv-promedio").textContent = ventas.length ? peso(Math.round(total / ventas.length)) : "—";
     $("kv-unidades").textContent = unidades;
     $("ventas-titulo").textContent = esAdmin ? "Ventas de todo el equipo" : "Mis ventas";
